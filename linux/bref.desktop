@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Bréf
+GenericName=Encrypted Messenger
+Comment=Peer-to-peer, end-to-end encrypted messaging
+Exec=bref
+TryExec=bref
+Icon=group.verz.bref
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=chat;messenger;encrypted;p2p;
+StartupNotify=true
+StartupWMClass=group.verz.bref

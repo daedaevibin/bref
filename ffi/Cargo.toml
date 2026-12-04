@@ -1,0 +1,10 @@
+[package]
+name = "bref-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UniFFI surface for Android. Encrypt and decrypt only."
+
+[dependencies]
+bref-core = { path = "../core" }
+# uniffi: add once the interface below is settled (DESIGN.md §2).

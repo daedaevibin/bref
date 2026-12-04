@@ -1,0 +1,10 @@
+[package]
+name = "bref-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GTK4 shell for Linux and Windows. One crate, two build targets."
+
+[dependencies]
+bref-core = { path = "../core" }
+# gtk4 + relm4 land here (not in core) when the first screen is built.

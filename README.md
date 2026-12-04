@@ -42,6 +42,24 @@ one commit.
 | Android UI | Jetpack Compose | the platform's own toolkit |
 | Bridge | UniFFI | desktop links the crate directly; only Android crosses a boundary |
 
+## Layout
+
+```
+bref/
+├── core/       Rust: identity, sessions, protocol, storage, log, transport
+├── ffi/        Rust: the UniFFI surface Android talks to. Bytes in, bytes out
+├── desktop/    Rust: GTK4 shell. One crate, built for Linux and for Windows
+├── android/    Kotlin + Compose. No cryptography, no keys
+├── linux/      Packaging: .desktop, AppStream, PKGBUILD, Flatpak
+└── windows/    Packaging: MSYS2 build, DLL bundle, installer
+```
+
+The shell is one crate, not two. `linux/` and `windows/` hold only what differs
+between the platforms — desktop entry, manifest, installer — because two copies
+of a GTK4 widget tree diverge within a week. All crypto is in `core/`, which is
+the reason Android and both desktop builds can be tested against the same
+golden vectors.
+
 ## Read this first
 
 **[`DESIGN.md`](DESIGN.md)** is the document under review. It contains the

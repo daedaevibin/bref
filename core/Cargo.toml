@@ -1,0 +1,10 @@
+[package]
+name = "bref-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bréf protocol, cryptography and storage. No UI, no OS assumptions."
+
+[dependencies]
+# Deliberately empty. Each module pulls from [workspace.dependencies] as it is
+# implemented, so that a dependency cannot enter the core unnoticed.
