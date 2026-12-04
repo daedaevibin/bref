@@ -27,6 +27,8 @@ argued at length and each closes off a whole class of work.
 | Jetpack Compose on Android | **Locked** | It is the platform's own toolkit, not a cross-platform engine |
 | Rust core shared by both shells | **Locked** | One implementation of protocol + crypto, testable with `cargo test` |
 | UniFFI is the only FFI boundary | **Locked** | Desktop links the crate directly; only Android crosses a boundary |
+| E2EE lives only in `core/` | **Locked** | No key material crosses the FFI boundary. A shell that handles keys is a bug report |
+| Windows ships in v1 | **Locked** | Same `desktop` crate as Linux; only packaging differs (was open question §7 item 2) |
 
 ## Non-goals for v1
 
@@ -38,22 +40,95 @@ we have to operate.
 
 # 2. Architecture
 
+## 2.1 Layout
+
+This tree matches the repository. If the two disagree, the tree is right and
+this section is a bug.
+
 ```
-crates/core        Rust: identity, ratchet, message log, storage, protocol
-crates/core-ffi    UniFFI wrapper (Android only)
-desktop/           relm4 + gtk4 (no libadwaita)  -> Linux, Windows
-android/           Kotlin + Jetpack Compose      -> Android
+core/       Rust: identity, session, protocol, storage, log, transport
+ffi/        Rust: the UniFFI surface. Bytes in, bytes out. No keys out
+desktop/    Rust: GTK4 + relm4, no libadwaita. Built for Linux and Windows
+android/    Kotlin + Jetpack Compose. No cryptography, no keys
+linux/      Packaging only: .desktop, AppStream, PKGBUILD, Flatpak
+windows/    Packaging only: MSYS2 build, DLL bundle, installer
 ```
 
-- `desktop` depends on `crates/core` as a normal path dependency. Same
-  process. No bridge, no codegen, no serialisation across a boundary.
+`linux/` and `windows/` hold no UI code. The shell is one crate because the
+difference between the platforms is a desktop entry versus a version resource,
+and two copies of a widget tree diverge within a week.
+
+## 2.2 Boundaries
+
+- `desktop` depends on `core` as a normal path dependency. Same process. No
+  bridge, no codegen, no serialisation across a boundary.
 - `android` links `libbref_core.so` built by `cargo-ndk`, bound via UniFFI.
 - The UI is a **renderer of core state**, not an owner of it. Both shells ask
   the core for a snapshot and render it. No business logic in a shell.
+- **No key material crosses the FFI boundary.** Identity creation, sealing and
+  unsealing all happen inside `core`; `ffi/` takes bytes and returns bytes. A
+  platform that wants to handle keys natively is a bug report, not a feature.
 
-Threading: GTK is not `Send`/`Sync`. Tokio runs on its own thread; results
-reach the UI through an `async-channel` consumed by `glib::spawn_future_local`.
-Never touch a widget off the main loop.
+## 2.3 Threading
+
+GTK is not `Send`/`Sync`. Tokio runs on its own thread; results reach the UI
+through an `async-channel` consumed by `glib::spawn_future_local`. Never touch
+a widget off the main loop.
+
+## 2.4 Cryptographic decisions
+
+Signal is the base design. We keep its primitives and replace its transport;
+anything we change is written here so a diff against Signal stays readable.
+
+| Layer | Choice | Pin | Why |
+| --- | --- | --- | --- |
+| Signature | Ed25519 | `ed25519-dalek 2` | deterministic nonce, 32 B key, 64 B signature, non-malleable |
+| Agreement | X25519 | `x25519-dalek 2` | same curve, constant time in practice |
+| Handshake | Triple-DH, X3DH-shaped | via `vodozemac` | both identities plus ephemerals |
+| Ratchet | Olm = Double Ratchet | `vodozemac 0.12` | per-message forward secrecy and post-compromise recovery |
+| KDF | HKDF-SHA256 | `hkdf 0.12` | what Olm specifies |
+| Hash | BLAKE3 | `blake3 1` | hash-chained log; also iroh's addressing |
+| Encoding | postcard | `postcard 1` | compact, versioned |
+
+**Not ECDSA.** ECDSA's security depends on a fresh random nonce per signature,
+and one repeated nonce leaks the private key (PS3, and every copy of that bug).
+Ed25519 derives the nonce from key and message, so the failure mode does not
+exist. ECDSA is used only where a platform dictates it — TLS certificates,
+WebAuthn, StrongBox — never for our own protocol.
+
+**Not libsignal.** AGPL-3.0 against this project's OSL-3.0.
+
+**Not a hand-written ratchet.** If `vodozemac`'s public API cannot express
+something we need, that is a design change for §7, not an implementation
+detail.
+
+**Key separation.** Transport identity and signing identity are different keys,
+derived from one 32-byte root seed:
+
+```
+signing   = HKDF-SHA256(root, info = "bref/identity/v1", len = 32)
+transport = HKDF-SHA256(root, info = "bref/iroh/v1",     len = 32)
+```
+
+The transport key is published as an iroh `NodeId` and is visible to relays and
+DNS resolvers; the signing key must not be. Signal's XEdDSA — one key for both
+jobs — is deliberately not copied.
+
+**Version floors.** `vodozemac 0.12.0` sets MSRV 1.96.0. Do not pin below
+`0.11.2`: that release fixed a Medium-severity panic on malformed base64 input
+and two places where ratchet key material survived in freed heap memory.
+`iroh 1.4` is the current line; its `NodeId` is an Ed25519 public key, which is
+why the same key family appears in both layers.
+
+**Post-quantum:** transport yes, end-to-end no. See §8.4 before claiming
+otherwise.
+
+## 2.5 Cross-platform verification
+
+One test suite, three build targets, and checked-in golden vectors: a fixed seed
+and a fixed message must produce byte-identical ciphertext on Linux, Windows and
+Android. That is the only mechanism that keeps three builds honest, and it can
+exist before any UI does.
 
 ---
 
@@ -238,13 +313,14 @@ The one screen where the design carries security weight.
 
 1. **Node mode:** separate `bref-node` binary, or a flag on `desktop`? Affects
    packaging, autostart and the tray.
-2. **Windows in v1:** GTK4/MSYS2 build (consistent, foreign-looking) or defer.
-   Owner: Xtrios09.
+2. ~~**Windows in v1:** GTK4/MSYS2 build or defer.~~ **Closed 2026-12-04:
+   Windows ships.** Same `desktop` crate, packaging in `windows/`. What stays
+   open is who builds and signs the installer (owner: Xtrios09).
 3. **Avatar policy:** generated geometric marks from the endpoint id (no upload,
    no network) versus user-chosen images. v1 proposal: generated only.
 4. **Message log merge:** hybrid logical clock parameters and conflict display
    for concurrent edits on the same conversation. Needs a written decision
-   before the first commit to `crates/core`.
+   before the first real commit to `core/`.
 
 ---
 
@@ -261,6 +337,7 @@ Any claim the README makes has to be defensible here. Reviewers will ask
 | Anyone who obtains the relay's database | everything — the relay stores nothing | — |
 | Network observer (ISP, passive) | message contents, identity of peers beyond IP addresses | the fact that a connection exists at all |
 | Someone who steals the phone | message contents, unless the device is unlocked | decrypted history while unlocked |
+| Compromised endpoint (code running as you) | nothing | everything decrypted: history, live keys, contact list (§8.4) |
 | Malicious contact | nothing beyond ordinary E2EE | your replies, your existence, your timing |
 
 ## 8.2 What is explicitly not claimed
@@ -291,3 +368,50 @@ messages" is the whole argument:
 - Never claim anonymity, unlinkability, or "zero metadata".
 - Pairing text must always name the 6-word fingerprint; a shortened fingerprint
   is a security bug, not a UI convenience.
+
+## 8.4 Endpoint compromise, and the post-quantum asymmetry
+
+Two limits a reviewer should hear from us before they find them.
+
+### The endpoint is not protected
+
+E2EE protects the wire and the disk. It protects nothing once an attacker runs
+code as the same user:
+
+| | Android | Linux | Windows |
+| --- | --- | --- | --- |
+| Other process reads our memory | blocked by the app sandbox | yes: `/proc/<pid>/mem` | yes: `ReadProcessMemory` |
+| Swap or pagefile | ZRAM may hold plaintext pages | swap file | `pagefile.sys` |
+| Crash dumps | tombstones | `systemd-coredump` | Windows Error Reporting |
+| Cloud backup | auto-backup, unless disabled | — | OneDrive folder redirection |
+
+Android is the strongest endpoint on this list; the two desktops are the
+weakest. That is why the README claims confidentiality in transit and at rest,
+not resistance to a compromised session.
+
+Mitigations we ship, and what each one actually buys:
+
+- `mlock` / `VirtualLock` on key pages, `zeroize` on drop. Keeps key material
+  out of swap; does not keep message text out.
+- Android: `allowBackup="false"` and `FLAG_SECURE`, both already in the
+  skeleton's manifest and activity.
+- Windows: DPAPI for the database key. Per-user, so it defends against a stolen
+  disk and not against malware in the same session.
+- Linux: passphrase- or TPM2-derived key. A keyring entry is not encryption.
+- No core dumps: `LimitCore=0` on Linux, WER `LocalDumps` disabled on Windows.
+
+### Post-quantum: transport only
+
+`iroh` can run `X25519MLKEM768` in its QUIC handshake, via its `tls-aws-lc-rs`
+feature plus rustls's `prefer-post-quantum`. That protects the hop against
+harvest-now-decrypt-later for roughly 1.2 KB of extra handshake — enough that it
+no longer fits a single UDP packet.
+
+It does **not** make the messages post-quantum. Olm's session keys come from its
+own X25519 triple-DH, and no audited Rust crate puts a post-quantum KEM inside a
+double ratchet yet. A recorded ciphertext therefore remains exposed at the
+message layer to a future quantum adversary.
+
+The identity keys are Ed25519 and also not post-quantum. That is the lesser
+risk: breaking a signature key allows impersonation, not retroactive decryption
+of old traffic.

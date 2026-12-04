@@ -14,9 +14,11 @@ cannot see is who you are, who you know, or what you said. `DESIGN.md` §8 state
 exactly what is and is not protected — read it before quoting a claim from this
 page.
 
-> **Status: design phase.** There is no code yet, and that is deliberate. The
-> decisions are being settled in `DESIGN.md` before anything is written, because
-> half of them are expensive to change later.
+> **Status: design phase.** The repository now holds a skeleton: a Rust
+> workspace that compiles, with one module per concern and every cryptographic
+> body left as `todo!()`. No behaviour is implemented. The decisions are still
+> being settled in `DESIGN.md` first, because half of them are expensive to
+> change later.
 
 **The name is provisional.** Bréf is Old Norse/Icelandic for *letter*, chosen to
 match the rest of the family (Voix, Ljod, Galdr, Skuld, Verdandi). It renames in
@@ -28,14 +30,14 @@ one commit.
 | --- | --- | --- |
 | Linux | GTK4 + relm4 (Rust) | primary target |
 | Android | Kotlin + Jetpack Compose | primary target |
-| Windows | same GTK4 shell via MSYS2 | undecided for v1 — see §7 |
+| Windows | same GTK4 shell via MSYS2 | supported — packaging in `windows/` |
 
 ## Stack, in one table
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Transport | [iroh](https://iroh.computer) | dial by public key, QUIC, hole punching, stateless relay fallback |
-| Crypto | `vodozemac` (Olm) | Apache-2.0; `libsignal` is AGPL and incompatible with this licence |
+| Transport | [iroh](https://iroh.computer) 1.4 | dial by public key, QUIC, hole punching, stateless relay fallback |
+| Crypto | `vodozemac` 0.12 (Olm: Ed25519 + X25519) | Apache-2.0, audited; `libsignal` is AGPL and incompatible with this licence |
 | Storage | SQLite via `rusqlite` | append-only, hash-chained message log |
 | Core | one Rust crate | protocol + crypto + storage, tested with `cargo test`, no UI |
 | Desktop UI | GTK4, **no libadwaita** | native widgets, real text and IME, instant startup |
@@ -63,12 +65,15 @@ golden vectors.
 ## Read this first
 
 **[`DESIGN.md`](DESIGN.md)** is the document under review. It contains the
-locked decisions (§1), the architecture (§2), the token system with two visual
-profiles and measured contrast (§3), component contracts for the six screens
-(§4), motion (§5), anti-patterns (§6), and the open questions (§7).
+locked decisions (§1), the architecture and the crypto with its version floors
+(§2, see §2.4), the token system with two visual profiles and measured contrast
+(§3), component contracts for the six screens (§4), motion (§5), anti-patterns
+(§6), the open questions (§7), and the threat model (§8).
 
 If you are reviewing: **§7 is where your input changes the design**, and §1 is
-where it does not — those were argued and closed on purpose.
+where it does not — those were argued and closed on purpose. §7 item 2 (Windows) is
+already closed as of December 2026; §8.4 states plainly what E2EE here does not
+cover, starting with the endpoint itself.
 
 ## What v1 is not
 
