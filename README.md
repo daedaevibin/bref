@@ -20,9 +20,7 @@ page.
 > being settled in `DESIGN.md` first, because half of them are expensive to
 > change later.
 
-**The name is provisional.** Bréf is Old Norse/Icelandic for *letter*, chosen to
-match the rest of the family (Voix, Ljod, Galdr, Skuld, Verdandi). It renames in
-one commit.
+**The name is provisional.** Bréf is Old Norse/Icelandic for *letter*.
 
 ## Platforms
 
